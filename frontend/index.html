@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SecureScan-AI | Automated Threat Modeling & Security Review Agent</title>
+  <meta name="description" content="AI-driven automated application security architecture review, Jira integration, and STRIDE threat modeling agent.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- Fallback relative path if opened directly as file -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-background">
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+    <div class="glow-orb orb-3"></div>
+  </div>
+
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>SecureScan<span class="gradient-text">-AI</span></h1>
+          <span class="badge-version">v2.0 PRO</span>
+        </div>
+      </div>
+
+      <div class="system-status">
+        <div class="status-indicator">
+          <span class="status-dot pulsing"></span>
+          <span id="systemStatusText">Engine Ready</span>
+        </div>
+        <button id="historyBtn" class="btn-secondary" title="View Audit History">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          History
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- Input Section -->
+    <section class="scan-input-card">
+      <div class="card-header">
+        <div class="tabs">
+          <button id="tabJira" class="tab-btn active" data-tab="jira">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
+            Jira Ticket Review
+          </button>
+          <button id="tabCustom" class="tab-btn" data-tab="custom">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            Direct Spec / Code Review
+          </button>
+        </div>
+      </div>
+
+      <!-- Jira Form -->
+      <div id="jiraPanel" class="tab-content active">
+        <form id="jiraForm" class="input-form">
+          <div class="form-group">
+            <label for="jiraInput">Natural Language Command or Ticket ID</label>
+            <div class="input-with-action">
+              <input 
+                type="text" 
+                id="jiraInput" 
+                placeholder="e.g. 'perform security review for SEC-101' or 'PROJ-123'"
+                value="perform security review for SEC-101" 
+                required
+              />
+              <button type="submit" id="btnRunJiraScan" class="btn-primary">
+                <span class="btn-text">Run Security Scan</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="preset-pills">
+            <span class="pills-label">Sample Test Cases:</span>
+            <button type="button" class="pill-btn" data-ticket="SEC-101">SEC-101 (OAuth2 & Reset)</button>
+            <button type="button" class="pill-btn" data-ticket="PROJ-123">PROJ-123 (File Upload & S3)</button>
+            <button type="button" class="pill-btn" data-ticket="AUTH-404">AUTH-404 (Webhooks & SSRF)</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Custom Spec Form -->
+      <div id="customPanel" class="tab-content">
+        <form id="customForm" class="input-form">
+          <div class="form-group">
+            <label for="customTitle">Feature Title / Microservice</label>
+            <input type="text" id="customTitle" placeholder="e.g. User Profile API & Avatar Storage" required />
+          </div>
+          <div class="form-group">
+            <label for="customDesc">Architecture Description / Endpoint Spec / Code</label>
+            <textarea id="customDesc" rows="5" placeholder="Describe the feature endpoints, authentication flow, external inputs, database operations, and data storage..." required></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" id="btnRunCustomScan" class="btn-primary">
+              <span class="btn-text">Analyze Architecture Spec</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Scan Progress Pipeline -->
+    <div id="pipelineContainer" class="pipeline-card hidden">
+      <div class="pipeline-header">
+        <h3>Autonomous Security Agent Pipeline</h3>
+        <div class="spinner"></div>
+      </div>
+      <div class="pipeline-steps">
+        <div class="step" id="step1">
+          <div class="step-icon">1</div>
+          <div class="step-info">
+            <h4>Fetching Ticket</h4>
+            <p>Connecting to Jira REST API</p>
+          </div>
+        </div>
+        <div class="step" id="step2">
+          <div class="step-icon">2</div>
+          <div class="step-info">
+            <h4>LLM Reasoning</h4>
+            <p>Threat modeling & OWASP mapping</p>
+          </div>
+        </div>
+        <div class="step" id="step3">
+          <div class="step-icon">3</div>
+          <div class="step-info">
+            <h4>STRIDE & CVSS</h4>
+            <p>Scoring impact and risk factors</p>
+          </div>
+        </div>
+        <div class="step" id="step4">
+          <div class="step-icon">4</div>
+          <div class="step-info">
+            <h4>Report Generation</h4>
+            <p>Synthesizing remediation code</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results Section -->
+    <div id="resultsContainer" class="results-section hidden">
+      <!-- Executive Overview Card -->
+      <section class="overview-card">
+        <div class="overview-grid">
+          <!-- Risk Score Gauge -->
+          <div class="score-box">
+            <div class="score-circle-wrap">
+              <svg class="score-circle" viewBox="0 0 36 36">
+                <path class="circle-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+                <path id="scoreProgress" class="circle-fill" stroke-dasharray="0, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+              </svg>
+              <div class="score-value">
+                <span id="riskScoreNum">0</span>
+                <span class="score-max">/100</span>
+              </div>
+            </div>
+            <div class="score-label">Overall Risk Score</div>
+            <div id="verdictBadge" class="verdict-tag">CONDITIONALLY APPROVED</div>
+          </div>
+
+          <!-- Feature & Findings Metadata -->
+          <div class="meta-box">
+            <div class="meta-top">
+              <div class="ticket-badge" id="resTicketId">SEC-101</div>
+              <h2 id="resTitle">Implement OAuth2 SSO and Password Reset Flow</h2>
+            </div>
+            <p id="resSummary" class="exec-summary">Executive summary goes here...</p>
+            
+            <!-- Severity Badges -->
+            <div class="severity-badges">
+              <div class="sev-badge critical">
+                <span class="sev-count" id="countCritical">0</span>
+                <span class="sev-name">Critical</span>
+              </div>
+              <div class="sev-badge high">
+                <span class="sev-count" id="countHigh">0</span>
+                <span class="sev-name">High</span>
+              </div>
+              <div class="sev-badge medium">
+                <span class="sev-count" id="countMedium">0</span>
+                <span class="sev-name">Medium</span>
+              </div>
+              <div class="sev-badge low">
+                <span class="sev-count" id="countLow">0</span>
+                <span class="sev-name">Low</span>
+              </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="action-bar">
+              <button id="btnDownloadMd" class="btn-secondary">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Download Markdown Report
+              </button>
+              <button id="btnCopyJson" class="btn-secondary">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy JSON
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Vulnerabilities Detail Section -->
+      <section class="section-card">
+        <div class="section-title">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <h3>Identified Vulnerabilities & Remediation</h3>
+        </div>
+        <div id="vulnList" class="vuln-list">
+          <!-- Dynamic vulnerability cards -->
+        </div>
+      </section>
+
+      <!-- STRIDE Threat Model Matrix -->
+      <section class="section-card">
+        <div class="section-title">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <h3>STRIDE Threat Modeling Matrix</h3>
+        </div>
+        <div class="table-responsive">
+          <table class="stride-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Threat Scenario</th>
+                <th>Impact</th>
+                <th>Mitigation Strategy</th>
+              </tr>
+            </thead>
+            <tbody id="strideTableBody">
+              <!-- Dynamic STRIDE rows -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Checklist Section -->
+      <section class="section-card">
+        <div class="section-title">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <h3>Pre-Deployment Security Checklist</h3>
+        </div>
+        <div id="checklistContainer" class="checklist-items">
+          <!-- Dynamic checklist items -->
+        </div>
+      </section>
+    </div>
+
+    <!-- History Drawer Modal -->
+    <div id="historyModal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Audit Log & Past Scans</h3>
+          <button id="closeHistoryBtn" class="btn-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div id="historyList" class="history-list">
+            <p class="empty-state">Loading scan history...</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <p>SecureScan-AI • Automated Security Architecture Agent & Threat Engine</p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+  <!-- Fallback relative path -->
+  <script src="app.js"></script>
+</body>
+</html>

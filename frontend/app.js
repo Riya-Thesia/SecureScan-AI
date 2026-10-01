@@ -160,6 +160,10 @@ document.addEventListener('DOMContentLoaded', () => {
     resTicketId.textContent = data.ticket_id || 'CUSTOM';
     resTitle.textContent = data.title || 'Security Architecture Assessment';
     resSummary.textContent = data.summary || 'Assessment completed.';
+    const resEngine = document.getElementById('resEngine');
+    if (resEngine) {
+      resEngine.textContent = '⚡ ' + (data.analyzed_by || 'LLM Engine');
+    }
 
     // Risk Score & Verdict
     const score = data.risk_score || 0;

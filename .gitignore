@@ -39,6 +39,14 @@ backend/uploads/*
 .DS_Store
 Thumbs.db
 
+# Database files
+database/*.db
+!database/.gitkeep
+
+# Test scripts
+test_all.py
+test_llm.py
+
 # ML generated models
 *.pkl
 *.joblib

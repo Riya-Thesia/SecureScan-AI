@@ -7,6 +7,15 @@ import datetime
 from typing import Dict, List, Optional, Any
 from pathlib import Path
 
+# Ensure UTF-8 stdout/stderr encoding on Windows
+if sys.platform == "win32":
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 # Load environment variables
 try:
     from dotenv import load_dotenv
@@ -52,9 +61,19 @@ storage = ScanStorage(
 
 class JiraClient:
     def __init__(self):
-        self.url = os.getenv("JIRA_URL", "").rstrip("/")
-        self.user = os.getenv("JIRA_USER", "")
-        self.token = os.getenv("JIRA_API_TOKEN", "")
+        raw_url = os.getenv("JIRA_URL", "").strip().rstrip("/")
+        if raw_url:
+            import urllib.parse
+            if "://" not in raw_url:
+                raw_url = f"https://{raw_url}"
+            elif raw_url.startswith("http://"):
+                raw_url = f"https://{raw_url[7:]}"
+            parsed = urllib.parse.urlparse(raw_url)
+            if parsed.netloc:
+                raw_url = f"{parsed.scheme or 'https'}://{parsed.netloc}"
+        self.url = raw_url
+        self.user = os.getenv("JIRA_USER", "").strip()
+        self.token = os.getenv("JIRA_API_TOKEN", "").strip()
         self.is_configured = bool(
             self.url 
             and not self.url.startswith("https://your-domain") 
@@ -67,12 +86,16 @@ class JiraClient:
         ticket_id = ticket_id.strip().upper()
         if self.is_configured:
             try:
+                import time
                 import requests
                 from requests.auth import HTTPBasicAuth
                 api_endpoint = f"{self.url}/rest/api/3/issue/{ticket_id}"
                 auth = HTTPBasicAuth(self.user, self.token)
                 headers = {"Accept": "application/json"}
+                print(f"\n{CYAN}{BOLD}🌐 [JIRA API REQUEST]{RESET} GET {api_endpoint} (Auth: {self.user})")
+                start_t = time.time()
                 response = requests.get(api_endpoint, headers=headers, auth=auth, timeout=10)
+                elapsed = time.time() - start_t
                 if response.status_code == 200:
                     data = response.json()
                     fields = data.get("fields", {})
@@ -83,20 +106,37 @@ class JiraClient:
                     else:
                         desc_text = str(desc or "")
                     
+                    if not desc_text.strip():
+                        desc_text = f"Feature summary: '{summary}'. (Note: No extended description was provided in Jira for ticket {ticket_id}. Architectural review evaluated against baseline secure design principles)."
+
+                    issuetype_obj = fields.get("issuetype")
+                    issue_type_name = issuetype_obj.get("name", "Story") if isinstance(issuetype_obj, dict) else "Story"
+
+                    priority_obj = fields.get("priority")
+                    priority_name = priority_obj.get("name", "Medium") if isinstance(priority_obj, dict) else "Medium"
+
+                    status_obj = fields.get("status")
+                    status_name = status_obj.get("name", "In Progress") if isinstance(status_obj, dict) else "In Progress"
+
+                    components_list = fields.get("components") or []
+                    component_names = [c.get("name") for c in components_list if isinstance(c, dict) and c.get("name")]
+
+                    print(f"  {GREEN}✓ [JIRA API RESPONSE]{RESET} HTTP 200 OK ({elapsed:.2f}s) | Title: '{summary}' | Status: {status_name} | Priority: {priority_name}")
+
                     return {
                         "ticket_id": ticket_id,
-                        "title": summary,
+                        "title": summary or f"Jira Ticket {ticket_id}",
                         "description": desc_text,
-                        "issue_type": fields.get("issuetype", {}).get("name", "Story"),
-                        "priority": fields.get("priority", {}).get("name", "Medium"),
-                        "status": fields.get("status", {}).get("name", "In Progress"),
-                        "components": [c.get("name") for c in fields.get("components", [])],
-                        "source": "Jira Cloud REST API"
+                        "issue_type": issue_type_name,
+                        "priority": priority_name,
+                        "status": status_name,
+                        "components": component_names,
+                        "source": f"Jira Cloud REST API ({self.url})"
                     }
                 else:
-                    print(f"{YELLOW}[!] Jira API returned {response.status_code}. Using fallback mock data.{RESET}")
+                    print(f"  {YELLOW}⚠ [JIRA API WARNING]{RESET} HTTP {response.status_code} for {ticket_id}. Falling back to simulation mode.")
             except Exception as e:
-                print(f"{YELLOW}[!] Jira connection error: {e}. Using fallback mock data.{RESET}")
+                print(f"  {YELLOW}⚠ [JIRA API ERROR]{RESET} {e}. Falling back to simulation mode.")
 
         # Intelligent contextual mock generator
         return self._generate_mock_ticket(ticket_id)
@@ -220,6 +260,7 @@ class SecurityReviewEngine:
 
     def _call_llm_analysis(self, ticket_id: str, title: str, desc: str, components: List[str]) -> Optional[Dict[str, Any]]:
         """Call OpenAI-compatible LLM endpoint (Groq / OpenRouter / Ollama / OpenAI)."""
+        import time
         import openai
         client = openai.OpenAI(
             api_key=self.api_key,
@@ -267,6 +308,10 @@ Return a valid JSON object strictly matching this schema:
   ]
 }}
 """
+        print(f"\n{MAGENTA}{BOLD}⚡ [GROQ LLM INFERENCE REQUEST]{RESET} Model: {self.model_name} | Endpoint: {self.base_url}")
+        print(f"  {DIM}→ Sending prompt ({len(prompt)} chars) for ticket '{ticket_id}'...{RESET}")
+        start_t = time.time()
+        
         response = client.chat.completions.create(
             model=self.model_name,
             messages=[
@@ -277,10 +322,19 @@ Return a valid JSON object strictly matching this schema:
             response_format={"type": "json_object"}
         )
 
+        elapsed = time.time() - start_t
         raw_content = response.choices[0].message.content
         if raw_content:
-            data = json.loads(raw_content)
+            raw_content = raw_content.strip()
+            if raw_content.startswith("```json"):
+                raw_content = raw_content[7:]
+            if raw_content.startswith("```"):
+                raw_content = raw_content[3:]
+            if raw_content.endswith("```"):
+                raw_content = raw_content[:-3]
+            data = json.loads(raw_content.strip())
             data["analyzed_by"] = f"LLM ({self.model_name})"
+            print(f"  {GREEN}✓ [GROQ LLM RESPONSE]{RESET} Completed in {elapsed:.2f}s | Identified {len(data.get('vulnerabilities', []))} vulnerabilities, {len(data.get('stride_threat_model', []))} STRIDE threats | Verdict: {data.get('overall_verdict')} (Risk Score: {data.get('overall_risk_score')}/100)")
             return data
         return None
 
@@ -771,6 +825,9 @@ def parse_command_for_ticket(command_str: str) -> Optional[str]:
 
 
 def start_server(host: str = "0.0.0.0", port: int = 8000):
+    if api is None:
+        print(f"{RED}[-] Error: FastAPI dependencies not available. Run 'pip install -r requirements.txt'{RESET}")
+        sys.exit(1)
     try:
         import uvicorn
         print(f"\n{GREEN}{BOLD}[+] Starting SecureScan-AI Web Server on http://{host}:{port}{RESET}")

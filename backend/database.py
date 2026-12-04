@@ -1,5 +1,6 @@
 import os
 import json
+import uuid
 import sqlite3
 import datetime
 from typing import Dict, List, Optional, Any
@@ -69,7 +70,7 @@ class ScanStorage:
 
     def save_scan(self, scan_data: Dict[str, Any]) -> str:
         """Persist a security scan result."""
-        scan_id = scan_data.get("id") or f"SCAN-{int(datetime.datetime.now().timestamp())}"
+        scan_id = scan_data.get("id") or f"SCAN-{int(datetime.datetime.now().timestamp())}-{uuid.uuid4().hex[:6].upper()}"
         scan_data["id"] = scan_id
         if "created_at" not in scan_data:
             scan_data["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -126,12 +127,21 @@ class ScanStorage:
 
         return None
 
-    def list_scans(self, limit: int = 20) -> List[Dict[str, Any]]:
-        """List past security scans summary."""
+    def list_scans(self, limit: int = 50, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """List past security scans summary, optionally filtered by ticket ID or title."""
         results = []
+        clean_q = (query or "").strip()
         if self.use_mongo:
             try:
-                cursor = self.mongo_db.scans.find({}, {"_id": 0}).sort("created_at", -1).limit(limit)
+                mongo_filter: Dict[str, Any] = {}
+                if clean_q:
+                    import re
+                    pattern = {"$regex": re.escape(clean_q), "$options": "i"}
+                    mongo_filter = {"$or": [{"ticket_id": pattern}, {"title": pattern}, {"id": pattern}]}
+                cursor = self.mongo_db.scans.find(
+                    mongo_filter,
+                    {"_id": 0, "id": 1, "ticket_id": 1, "title": 1, "created_at": 1, "risk_score": 1, "verdict": 1, "severity_counts": 1}
+                ).sort("created_at", -1).limit(limit)
                 return list(cursor)
             except Exception as e:
                 print(f"[!] Error querying MongoDB: {e}")
@@ -140,21 +150,60 @@ class ScanStorage:
             with sqlite3.connect(self.sqlite_path) as conn:
                 conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
-                cursor.execute("""
-                    SELECT id, ticket_id, title, created_at, risk_score, severity_counts 
-                    FROM scans ORDER BY created_at DESC LIMIT ?
-                """, (limit,))
+                if clean_q:
+                    like_q = f"%{clean_q}%"
+                    cursor.execute("""
+                        SELECT id, ticket_id, title, created_at, risk_score, severity_counts, report_data
+                        FROM scans
+                        WHERE id LIKE ? OR ticket_id LIKE ? OR title LIKE ?
+                        ORDER BY created_at DESC LIMIT ?
+                    """, (like_q, like_q, like_q, limit))
+                else:
+                    cursor.execute("""
+                        SELECT id, ticket_id, title, created_at, risk_score, severity_counts, report_data
+                        FROM scans ORDER BY created_at DESC LIMIT ?
+                    """, (limit,))
                 rows = cursor.fetchall()
                 for r in rows:
+                    verdict = None
+                    if r["report_data"]:
+                        try:
+                            verdict = json.loads(r["report_data"]).get("verdict")
+                        except Exception:
+                            verdict = None
                     results.append({
                         "id": r["id"],
                         "ticket_id": r["ticket_id"],
                         "title": r["title"],
                         "created_at": r["created_at"],
                         "risk_score": r["risk_score"],
+                        "verdict": verdict,
                         "severity_counts": json.loads(r["severity_counts"] or "{}")
                     })
         except Exception as e:
             print(f"[!] Error querying SQLite: {e}")
 
         return results
+
+    def delete_scan(self, scan_id: str) -> bool:
+        """Delete a stored scan record by ID."""
+        deleted = False
+        if self.use_mongo:
+            try:
+                res = self.mongo_db.scans.delete_one({"id": scan_id})
+                if res.deleted_count > 0:
+                    deleted = True
+            except Exception as e:
+                print(f"[!] Error deleting from MongoDB: {e}")
+
+        try:
+            with sqlite3.connect(self.sqlite_path) as conn:
+                cursor = conn.cursor()
+                cursor.execute("DELETE FROM scans WHERE id = ?", (scan_id,))
+                conn.commit()
+                if cursor.rowcount > 0:
+                    deleted = True
+        except Exception as e:
+            print(f"[!] Error deleting scan from SQLite: {e}")
+
+        return deleted
